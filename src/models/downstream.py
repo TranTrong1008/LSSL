@@ -42,6 +42,7 @@ class DownstreamCNN3D(nn.Module):
         self.encoder = Encoder3D(input_size=input_size, latent_dim=latent_dim)
         self.freeze_encoder = freeze_encoder
         self.classifier = nn.Sequential(
+            nn.LayerNorm(latent_dim),
             nn.Linear(latent_dim, hidden_dim),
             nn.ReLU(inplace=True),
             nn.Dropout(dropout),
@@ -81,6 +82,7 @@ class DownstreamCNNRNN3D(nn.Module):
         self.encoder = Encoder3D(input_size=input_size, latent_dim=latent_dim)
         self.freeze_encoder = freeze_encoder
         self.latent_dim = latent_dim
+        self.norm = nn.LayerNorm(latent_dim)
         self.rnn = nn.GRU(
             input_size=latent_dim,
             hidden_size=rnn_hidden_dim,
