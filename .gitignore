@@ -7,9 +7,9 @@ __pycache__/
 env/
 
 # Data & Outputs (tuyệt đối không đẩy lên GitHub)
-data/
-outputs/
-checkpoints/
+/data/
+/outputs/
+/checkpoints/
 *.nii
 *.nii.gz
 *.npy
