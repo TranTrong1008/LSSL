@@ -4,7 +4,7 @@ from torch.utils.data import Dataset
 
 
 def _make_gaussian_2d(
-    size: int, center: tuple[float, float], sigma: float = 2.5
+    size: int, center: tuple[float, float], sigma: float = 3.0
 ) -> np.ndarray:
     y, x = np.mgrid[0:size, 0:size]
     cy, cx = center
