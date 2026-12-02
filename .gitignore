@@ -1,0 +1,24 @@
+# Python & Environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+.venv/
+env/
+
+# Data & Outputs (tuyệt đối không đẩy lên GitHub)
+data/
+outputs/
+checkpoints/
+*.nii
+*.nii.gz
+*.npy
+*.h5
+*.pt
+*.pth
+*.ckpt
+
+# IDE & OS
+.vscode/
+.DS_Store
+Thumbs.db
