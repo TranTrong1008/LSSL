@@ -30,7 +30,7 @@ class Encoder2D(nn.Module):
 
 
 class Decoder2D(nn.Module):
-    """Cấu trúc ngược lại Encoder2D; lớp đầu ra tuyến tính để tái tạo cường độ ảnh tự do."""
+    """Đảo ngược chính xác Encoder2D: Upsample -> Conv 3x3 -> Tanh (lớp cuối tuyến tính)."""
 
     def __init__(self, img_size: int = 32, latent_dim: int = 16):
         super().__init__()
@@ -39,17 +39,22 @@ class Decoder2D(nn.Module):
         self.fc = nn.Linear(latent_dim, flat_dim)
 
         self.deconv_blocks = nn.Sequential(
+            nn.Upsample(scale_factor=2, mode="nearest"),  # 4 -> 8
             nn.Conv2d(8, 8, kernel_size=3, padding=1),
             nn.Tanh(),
-            nn.Upsample(scale_factor=2, mode="nearest"),  # 4 -> 8
+            nn.Upsample(scale_factor=2, mode="nearest"),  # 8 -> 16
             nn.Conv2d(8, 4, kernel_size=3, padding=1),
             nn.Tanh(),
-            nn.Upsample(scale_factor=2, mode="nearest"),  # 8 -> 16
+            nn.Upsample(scale_factor=2, mode="nearest"),  # 16 -> 32
             nn.Conv2d(4, 2, kernel_size=3, padding=1),
             nn.Tanh(),
-            nn.Upsample(scale_factor=2, mode="nearest"),  # 16 -> 32
-            nn.Conv2d(2, 1, kernel_size=1),
+            nn.Conv2d(2, 1, kernel_size=3, padding=1),
         )
+
+    def forward(self, z: torch.Tensor) -> torch.Tensor:
+        g = self.bottleneck_grid
+        h = self.fc(z).view(-1, 8, g, g)
+        return self.deconv_blocks(h)
 
     def forward(self, z: torch.Tensor) -> torch.Tensor:
         g = self.bottleneck_grid
