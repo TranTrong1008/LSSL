@@ -1,56 +1,129 @@
+from pathlib import Path
+
 import torch
 import torch.nn as nn
-from torch.nn.utils.rnn import pack_padded_sequence, pad_packed_sequence
+from torch.nn.utils.rnn import pack_padded_sequence
+
+from src.models.lssl_3d import Encoder3D
 
 
-class CrossSectionalClassifier(nn.Module):
-    """MLP 2 lớp (512 -> 64 -> num_classes) theo Section 4.1."""
+def load_pretrained_encoder(
+    encoder: Encoder3D,
+    checkpoint_path: str | Path,
+    device: torch.device | str = "cpu",
+) -> None:
+    """Nạp trọng số Encoder3D đã pre-train từ best_lssl3d.pt."""
+    ckpt = torch.load(checkpoint_path, map_location=device, weights_only=False)
+    if "encoder_state_dict" in ckpt:
+        state_dict = ckpt["encoder_state_dict"]
+    elif "model_state_dict" in ckpt:
+        state_dict = {
+            k.replace("encoder.", "", 1): v
+            for k, v in ckpt["model_state_dict"].items()
+            if k.startswith("encoder.")
+        }
+    else:
+        state_dict = ckpt
+    encoder.load_state_dict(state_dict, strict=True)
+
+
+class DownstreamCNN3D(nn.Module):
+    """Phân loại đơn thời điểm (Cross-sectional): 3D MRI -> Encoder3D -> MLP -> Logit."""
 
     def __init__(
-        self, encoder: nn.Module, num_classes: int = 2, freeze_encoder: bool = True
+        self,
+        input_size: int = 64,
+        latent_dim: int = 512,
+        hidden_dim: int = 64,
+        dropout: float = 0.5,
+        freeze_encoder: bool = False,
     ):
         super().__init__()
-        self.encoder = encoder
-        if freeze_encoder:
+        self.encoder = Encoder3D(input_size=input_size, latent_dim=latent_dim)
+        self.freeze_encoder = freeze_encoder
+        self.classifier = nn.Sequential(
+            nn.Linear(latent_dim, hidden_dim),
+            nn.ReLU(inplace=True),
+            nn.Dropout(dropout),
+            nn.Linear(hidden_dim, 1),
+        )
+        if self.freeze_encoder:
             for p in self.encoder.parameters():
                 p.requires_grad = False
-        self.head = nn.Sequential(
-            nn.Linear(512, 512),
-            nn.ReLU(inplace=True),
-            nn.Linear(512, 64),
-            nn.ReLU(inplace=True),
-            nn.Linear(64, num_classes),
-        )
+
+    def train(self, mode: bool = True):
+        super().train(mode)
+        if self.freeze_encoder:
+            self.encoder.eval()
+        return self
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        z = self.encoder(x)
-        return self.head(z)
+        if self.freeze_encoder:
+            with torch.no_grad():
+                z = self.encoder(x)
+        else:
+            z = self.encoder(x)
+        return self.classifier(z).squeeze(-1)
 
 
-class LongitudinalGRUClassifier(nn.Module):
-    """Chiếu 512 -> 16 rồi đưa vào GRU 1 lớp (16 hidden units) theo Section 4.1."""
+class DownstreamCNNRNN3D(nn.Module):
+    """Phân loại dọc thời gian (Longitudinal): Chuỗi 3D MRI -> Encoder3D -> GRU -> Logit."""
 
     def __init__(
-        self, encoder: nn.Module, num_classes: int = 2, freeze_encoder: bool = True
+        self,
+        input_size: int = 64,
+        latent_dim: int = 512,
+        rnn_hidden_dim: int = 64,
+        dropout: float = 0.5,
+        freeze_encoder: bool = False,
     ):
         super().__init__()
-        self.encoder = encoder
-        if freeze_encoder:
+        self.encoder = Encoder3D(input_size=input_size, latent_dim=latent_dim)
+        self.freeze_encoder = freeze_encoder
+        self.latent_dim = latent_dim
+        self.rnn = nn.GRU(
+            input_size=latent_dim,
+            hidden_size=rnn_hidden_dim,
+            num_layers=1,
+            batch_first=True,
+        )
+        self.head = nn.Sequential(
+            nn.Dropout(dropout),
+            nn.Linear(rnn_hidden_dim, 1),
+        )
+        if self.freeze_encoder:
             for p in self.encoder.parameters():
                 p.requires_grad = False
-        self.proj = nn.Linear(512, 16)
-        self.gru = nn.GRU(input_size=16, hidden_size=16, num_layers=1, batch_first=True)
-        self.classifier = nn.Linear(16, num_classes)
 
-    def forward(self, x_seq: torch.Tensor, lengths: torch.Tensor) -> torch.Tensor:
-        # x_seq: (B, T_max, 1, D, H, W)
-        b, t_max, c, d, h, w = x_seq.shape
-        z = self.encoder(x_seq.view(b * t_max, c, d, h, w))
-        z = self.proj(z).view(b, t_max, 16)
+    def train(self, mode: bool = True):
+        super().train(mode)
+        if self.freeze_encoder:
+            self.encoder.eval()
+        return self
+
+    def forward(self, flat_scans: torch.Tensor, lengths: torch.Tensor) -> torch.Tensor:
+        """
+        flat_scans: (sum(lengths), 1, D, H, W) — toàn bộ ảnh hợp lệ nối tiếp theo thứ tự bệnh nhân.
+        lengths   : (B,) — số lần chụp của từng bệnh nhân trong batch.
+        """
+        if self.freeze_encoder:
+            with torch.no_grad():
+                flat_z = self.encoder(flat_scans)
+        else:
+            flat_z = self.encoder(flat_scans)
+
+        batch_size = int(lengths.size(0))
+        max_len = int(lengths.max().item())
+        padded_z = flat_z.new_zeros((batch_size, max_len, self.latent_dim))
+
+        offset = 0
+        for i, seq_len in enumerate(lengths.tolist()):
+            padded_z[i, :seq_len] = flat_z[offset : offset + seq_len]
+            offset += seq_len
 
         packed = pack_padded_sequence(
-            z, lengths.cpu(), batch_first=True, enforce_sorted=False
+            padded_z, lengths.cpu(), batch_first=True, enforce_sorted=False
         )
-        out_packed, _ = self.gru(packed)
-        out, _ = pad_packed_sequence(out_packed, batch_first=True, total_length=t_max)
-        return self.classifier(out)  # (B, T_max, num_classes)
+        _, h_n = self.rnn(packed)
+        last_hidden = h_n[-1]  # (B, rnn_hidden_dim)
+        return self.head(last_hidden).squeeze(-1)
