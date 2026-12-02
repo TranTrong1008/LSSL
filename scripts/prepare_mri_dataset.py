@@ -255,13 +255,13 @@ def run_full_batch_pipeline(
 
 
 def main():
+    parser = argparse.ArgumentParser(
+        description="Tiền xử lý 3D MRI nhanh (3 pha) và đóng gói .npy + pairs.csv"
+    )
     parser.add_argument(
         "--skip-denoise",
         action="store_true",
         help="Bỏ qua ants.denoise_image để tăng tốc Pha 1",
-    )
-    parser = argparse.ArgumentParser(
-        description="Tiền xử lý 3D MRI nhanh (3 pha) và đóng gói .npy + pairs.csv"
     )
     parser.add_argument(
         "--manifest", type=str, required=True, help="Đường dẫn raw_manifest.csv"
