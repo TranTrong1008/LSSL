@@ -65,6 +65,14 @@ class LSSL2D(nn.Module):
         # Vector hướng toàn cục tau sinh từ dummy scalar = 1 (Fig. 2)
         self.tau_layer = nn.Linear(1, latent_dim, bias=False)
         self.register_buffer("dummy_one", torch.ones(1, 1))
+        self._init_weights()
+
+    def _init_weights(self) -> None:
+        for m in self.modules():
+            if isinstance(m, (nn.Conv2d, nn.Linear)):
+                nn.init.xavier_uniform_(m.weight)
+                if m.bias is not None:
+                    nn.init.zeros_(m.bias)
 
     def get_tau(self) -> torch.Tensor:
         return self.tau_layer(self.dummy_one)  # (1, latent_dim)
