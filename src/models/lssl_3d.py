@@ -6,19 +6,24 @@ import torch.nn.functional as F
 class Encoder3D(nn.Module):
     def __init__(self, input_size: int = 64, latent_dim: int = 512):
         super().__init__()
+        if input_size % 16 != 0:
+            raise ValueError(
+                f"input_size phải chia hết cho 16, nhưng nhận {input_size}."
+            )
+
         self.conv_blocks = nn.Sequential(
             nn.Conv3d(1, 16, kernel_size=3, padding=1),
             nn.ReLU(inplace=True),
-            nn.MaxPool3d(2),
+            nn.MaxPool3d(2),  # 64 -> 32
             nn.Conv3d(16, 32, kernel_size=3, padding=1),
             nn.ReLU(inplace=True),
-            nn.MaxPool3d(2),
+            nn.MaxPool3d(2),  # 32 -> 16
             nn.Conv3d(32, 64, kernel_size=3, padding=1),
             nn.ReLU(inplace=True),
-            nn.MaxPool3d(2),
+            nn.MaxPool3d(2),  # 16 -> 8
             nn.Conv3d(64, 16, kernel_size=3, padding=1),
             nn.ReLU(inplace=True),
-            nn.MaxPool3d(2),
+            nn.MaxPool3d(2),  # 8 -> 4
         )
         self.bottleneck_grid = input_size // 16  # 4 với ảnh 64^3, 5 với ảnh 80^3
         flat_dim = 16 * (self.bottleneck_grid**3)
@@ -31,27 +36,35 @@ class Encoder3D(nn.Module):
 
 
 class Decoder3D(nn.Module):
+    """Đảo ngược chính xác Encoder3D: Upsample -> Conv3d(3x3x3) -> ReLU, lớp cuối tuyến tính."""
+
     def __init__(self, input_size: int = 64, latent_dim: int = 512):
         super().__init__()
+        if input_size % 16 != 0:
+            raise ValueError(
+                f"input_size phải chia hết cho 16, nhưng nhận {input_size}."
+            )
+
         self.bottleneck_grid = input_size // 16
         flat_dim = 16 * (self.bottleneck_grid**3)
         self.fc = nn.Linear(latent_dim, flat_dim)
 
-        # Đúng thứ tự các khối màu xanh trong Fig. 2 của paper
         self.deconv_blocks = nn.Sequential(
-            nn.Conv3d(16, 16, kernel_size=3, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Upsample(scale_factor=2, mode="nearest"),
+            nn.Upsample(scale_factor=2, mode="nearest"),  # 4 -> 8
             nn.Conv3d(16, 64, kernel_size=3, padding=1),
             nn.ReLU(inplace=True),
-            nn.Upsample(scale_factor=2, mode="nearest"),
+            nn.Upsample(scale_factor=2, mode="nearest"),  # 8 -> 16
             nn.Conv3d(64, 32, kernel_size=3, padding=1),
             nn.ReLU(inplace=True),
-            nn.Upsample(scale_factor=2, mode="nearest"),
+            nn.Upsample(scale_factor=2, mode="nearest"),  # 16 -> 32
             nn.Conv3d(32, 16, kernel_size=3, padding=1),
             nn.ReLU(inplace=True),
-            nn.Upsample(scale_factor=2, mode="nearest"),
-            nn.Conv3d(16, 1, kernel_size=1),
+            nn.Upsample(scale_factor=2, mode="nearest"),  # 32 -> 64
+            nn.Conv3d(16, 16, kernel_size=3, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv3d(
+                16, 1, kernel_size=3, padding=1
+            ),  # Đầu ra tuyến tính cho Z-score MRI
         )
 
     def forward(self, z: torch.Tensor) -> torch.Tensor:
@@ -71,6 +84,10 @@ class LSSL3D(nn.Module):
 
     def get_tau(self) -> torch.Tensor:
         return self.tau_layer(self.dummy_one)  # (1, latent_dim)
+
+    @property
+    def tau(self) -> torch.Tensor:
+        return self.get_tau()
 
     def predict_brain_age(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         z = self.encoder(x)
