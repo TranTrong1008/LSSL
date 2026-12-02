@@ -24,24 +24,21 @@ from src.data.mri_preprocess import (
 
 
 def _worker_phase1_denoise_n4(task: tuple) -> tuple[str, bool, str]:
-    """Pha 1: Resample 2mm -> Denoise -> N4 Bias Field Correction -> lưu .nii.gz."""
     os.environ["ITK_GLOBAL_DEFAULT_NUMBER_OF_THREADS"] = "1"
     import ants
 
-    scan_id, file_path, out_n4_path, spacing_mm = task
+    scan_id, file_path, out_n4_path, spacing_mm, skip_denoise = task
     try:
         img = ants.image_read(str(file_path))
         if img.dimension == 4:
-            # Lấy volume đầu tiên nếu file có chiều thứ 4 thừa
             arr = img.numpy()[..., 0]
             img = ants.from_numpy(arr, spacing=img.spacing[:3], origin=img.origin[:3])
 
-        # Resample về 2mm trước khi Denoise & N4 để tăng tốc ~20x
         img_2mm = ants.resample_image(
             img, (spacing_mm, spacing_mm, spacing_mm), use_voxels=False, interp_type=0
         )
-        denoised = ants.denoise_image(img_2mm)
-        n4_img = ants.n4_bias_field_correction(denoised)
+        work_img = img_2mm if skip_denoise else ants.denoise_image(img_2mm)
+        n4_img = ants.n4_bias_field_correction(work_img)
         ants.image_write(n4_img, str(out_n4_path))
         return scan_id, True, ""
     except Exception as exc:
@@ -156,6 +153,7 @@ def run_full_batch_pipeline(
             str(r["file_path"]),
             str(n4_dir / f"{r['scan_id']}.nii.gz"),
             spacing_mm,
+            skip_denoise,
         )
         for _, r in raw_df.iterrows()
     ]
@@ -257,6 +255,11 @@ def run_full_batch_pipeline(
 
 
 def main():
+    parser.add_argument(
+        "--skip-denoise",
+        action="store_true",
+        help="Bỏ qua ants.denoise_image để tăng tốc Pha 1",
+    )
     parser = argparse.ArgumentParser(
         description="Tiền xử lý 3D MRI nhanh (3 pha) và đóng gói .npy + pairs.csv"
     )
