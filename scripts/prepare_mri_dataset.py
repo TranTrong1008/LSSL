@@ -136,6 +136,7 @@ def run_full_batch_pipeline(
     workers: int,
     hdbet_device: str,
     spacing_mm: float,
+    skip_denoise: bool = False,
 ) -> tuple[list[np.ndarray], list[dict], list[dict]]:
     n4_dir = work_dir / "stage1_n4"
     bet_dir = work_dir / "stage2_bet"
@@ -347,6 +348,7 @@ def main():
             workers=args.workers,
             hdbet_device=args.hdbet_device,
             spacing_mm=args.spacing_mm,
+            skip_denoise=args.skip_denoise,
         )
         if not args.keep_temp and work_dir.exists():
             shutil.rmtree(work_dir)
