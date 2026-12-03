@@ -28,7 +28,7 @@ def load_pretrained_encoder(
 
 
 class DownstreamCNN3D(nn.Module):
-    """Phân loại đơn thời điểm (Cross-sectional): 3D MRI -> Encoder3D -> MLP -> Logit."""
+    """Phân loại đơn thời điểm (Cross-sectional): 3D MRI -> Encoder3D -> LayerNorm -> MLP -> Logit."""
 
     def __init__(
         self,
@@ -68,7 +68,7 @@ class DownstreamCNN3D(nn.Module):
 
 
 class DownstreamCNNRNN3D(nn.Module):
-    """Phân loại dọc thời gian (Longitudinal): Chuỗi 3D MRI -> Encoder3D -> GRU -> Logit."""
+    """Phân loại dọc thời gian (Longitudinal): Chuỗi 3D MRI -> Encoder3D -> LayerNorm -> GRU -> Logit."""
 
     def __init__(
         self,
@@ -113,6 +113,8 @@ class DownstreamCNNRNN3D(nn.Module):
                 flat_z = self.encoder(flat_scans)
         else:
             flat_z = self.encoder(flat_scans)
+
+        flat_z = self.norm(flat_z)
 
         batch_size = int(lengths.size(0))
         max_len = int(lengths.max().item())

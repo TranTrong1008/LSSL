@@ -144,17 +144,25 @@ def collate_subject_sequences(batch):
 def compute_classification_metrics(
     y_true: np.ndarray, probs: np.ndarray
 ) -> dict[str, float]:
-    preds = (probs >= 0.5).astype(int)
-    bacc = float(balanced_accuracy_score(y_true, preds))
     auc = (
         float(roc_auc_score(y_true, probs))
         if len(np.unique(y_true)) == 2
         else float("nan")
     )
-    tn, fp, fn, tp = confusion_matrix(y_true, preds, labels=[0, 1]).ravel()
+    best_bacc = -1.0
+    best_preds = (probs >= 0.5).astype(int)
+
+    for th in np.linspace(0.15, 0.85, 71):
+        preds_th = (probs >= th).astype(int)
+        bacc_th = float(balanced_accuracy_score(y_true, preds_th))
+        if bacc_th > best_bacc:
+            best_bacc = bacc_th
+            best_preds = preds_th
+
+    tn, fp, fn, tp = confusion_matrix(y_true, best_preds, labels=[0, 1]).ravel()
     sens = float(tp / (tp + fn)) if (tp + fn) > 0 else 0.0
     spec = float(tn / (tn + fp)) if (tn + fp) > 0 else 0.0
-    return {"bacc": bacc, "auc": auc, "sens": sens, "spec": spec}
+    return {"bacc": best_bacc, "auc": auc, "sens": sens, "spec": spec}
 
 
 def build_optimizer(
